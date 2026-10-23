@@ -49,7 +49,6 @@ public class OrderService {
 		this.kafkaTemplate = kafkaTemplate;
 	}
 
-	
 	private UUID getCurrentUserId() {
 		String userId = SecurityContextHolder.getContext().getAuthentication().getName();
 		return UUID.fromString(userId);
@@ -75,29 +74,24 @@ public class OrderService {
 
 		// User Service ku Feign call - customer name + address
 		UserResponse customer = userServiceClient.getUserById(customerId).getData();
-
 		if (customer == null) {
-		    throw new RuntimeException("Customer not found!");
+			throw new RuntimeException("Customer not found!");
 		}
-		AddressResponse address = userServiceClient
-		        .getAddressById(request.getAddressId());
 
+		AddressResponse address = userServiceClient.getAddressById(request.getAddressId());
 		if (address == null) {
-		    throw new RuntimeException("Address not found!");
+			throw new RuntimeException("Address not found!");
 		}
-
-		System.out.println("Customer ID: " + customerId);
-		System.out.println("Address ID: " + address.getId());
-		System.out.println("Address User ID: " + address.getUserId());
-
 		if (!customerId.equals(address.getUserId())) {
-		    throw new RuntimeException("Unauthorized address!");
+			throw new RuntimeException("Unauthorized address!");
 		}
+
 		Order order = new Order();
 		order.setCustomerId(customerId);
 		order.setCustomerName(customer.getName());
 		order.setRestaurantId(restaurant.getId());
 		order.setRestaurantName(restaurant.getName());
+		order.setRestaurantOwnerId(restaurant.getOwnerId());
 		order.setDeliveryAddressId(address.getId());
 		order.setDeliveryAddressText(address.getStreet() + ", " + address.getCity() + " - " + address.getPincode());
 		order.setPaymentMethod(request.getPaymentMethod());
@@ -141,11 +135,10 @@ public class OrderService {
 		orderItemRepository.saveAll(orderItems);
 
 		kafkaTemplate.send("order-events", new OrderPlacedEvent(
-			    order.getId(), order.getCustomerId(), order.getCustomerName(),
-			    order.getRestaurantName(), order.getTotal()
-			));
+				order.getId(), order.getCustomerId(), order.getCustomerName(),
+				order.getRestaurantName(), order.getTotal()));
 
-			return mapToOrderResponse(order);
+		return mapToOrderResponse(order);
 	}
 
 	public List<OrderResponse> getMyOrders() {
@@ -157,8 +150,8 @@ public class OrderService {
 				return orderRepository.findByCustomerIdOrderByCreatedAtDesc(userId)
 						.stream().map(this::mapToOrderResponse).collect(Collectors.toList());
 			case "RESTAURANT_OWNER":
-				// Ippodhaikku simple ah — restaurantId list Feign vechi fetch pannalam (extend pannalam appuram)
-				return orderRepository.findAll()
+				// EDIT 4: owner ku own restaurants oda orders mattum
+				return orderRepository.findByRestaurantOwnerIdOrderByCreatedAtDesc(userId)
 						.stream().map(this::mapToOrderResponse).collect(Collectors.toList());
 			case "DELIVERY_BOY":
 				return orderRepository.findByDeliveryBoyIdOrderByCreatedAtDesc(userId)
@@ -168,8 +161,6 @@ public class OrderService {
 						.stream().map(this::mapToOrderResponse).collect(Collectors.toList());
 		}
 	}
-	
-	
 
 	public OrderResponse getOrderById(UUID orderId) {
 		UUID userId = getCurrentUserId();
@@ -180,7 +171,10 @@ public class OrderService {
 		boolean isCustomer = order.getCustomerId().equals(userId);
 		boolean isDelivery = order.getDeliveryBoyId() != null && order.getDeliveryBoyId().equals(userId);
 		boolean isAdmin = "ADMIN".equals(role);
-		boolean isOwner = "RESTAURANT_OWNER".equals(role); // exact ownership check Feign vechi extend pannalam
+		// EDIT 5: exact ownership check
+		boolean isOwner = "RESTAURANT_OWNER".equals(role)
+				&& order.getRestaurantOwnerId() != null
+				&& order.getRestaurantOwnerId().equals(userId);
 
 		if (!isCustomer && !isOwner && !isDelivery && !isAdmin) {
 			throw new RuntimeException("Unauthorized!");
@@ -198,6 +192,11 @@ public class OrderService {
 
 		switch (role) {
 			case "RESTAURANT_OWNER":
+				// EDIT 6: vera owner oda order ah maatha koodadhu
+				if (order.getRestaurantOwnerId() == null
+						|| !order.getRestaurantOwnerId().equals(getCurrentUserId())) {
+					throw new RuntimeException("Unauthorized! This order is not for your restaurant.");
+				}
 				if (newStatus != OrderStatus.CONFIRMED && newStatus != OrderStatus.PREPARING
 						&& newStatus != OrderStatus.CANCELLED) {
 					throw new RuntimeException("Invalid status for restaurant owner!");
@@ -235,12 +234,13 @@ public class OrderService {
 		orderRepository.save(order);
 		return mapToOrderResponse(order);
 	}
-	
+
 	@Transactional
 	public void updatePaymentStatus(UUID orderId, String status) {
-	    Order order = orderRepository.findById(orderId).orElseThrow(() -> new RuntimeException("Order not found!"));
-	    order.setPaymentStatus(Order.PaymentStatus.valueOf(status));
-	    orderRepository.save(order);
+		Order order = orderRepository.findById(orderId)
+				.orElseThrow(() -> new RuntimeException("Order not found!"));
+		order.setPaymentStatus(Order.PaymentStatus.valueOf(status));
+		orderRepository.save(order);
 	}
 
 	private OrderResponse mapToOrderResponse(Order order) {

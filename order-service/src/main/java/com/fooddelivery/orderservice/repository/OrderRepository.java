@@ -13,6 +13,7 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
 
 	 List<Order> findByDeliveryBoyIdOrderByCreatedAtDesc(UUID userId);
 	 List<Order> findByCustomerIdOrderByCreatedAtDesc(UUID userId);
+	 List<Order> findByRestaurantOwnerIdOrderByCreatedAtDesc(UUID restaurantOwnerId);
 	
 
 }

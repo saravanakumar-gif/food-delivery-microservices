@@ -29,6 +29,7 @@ public class Order {
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
+	private UUID restaurantOwnerId;
 
     @Column(nullable = false)
     private UUID customerId;
@@ -185,5 +186,6 @@ public class Order {
 		this.updatedAt = updatedAt;
 	}
 
-   
+   public UUID getRestaurantOwnerId() { return restaurantOwnerId; }
+public void setRestaurantOwnerId(UUID restaurantOwnerId) { this.restaurantOwnerId = restaurantOwnerId; }
 }
