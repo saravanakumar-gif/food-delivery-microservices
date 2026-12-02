@@ -10,8 +10,7 @@ import org.springframework.security.web.authentication.WebAuthenticationDetailsS
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-
-
+import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -19,7 +18,6 @@ import jakarta.servlet.http.HttpServletResponse;
 
 @Component
 public class JwtAuthFilter extends OncePerRequestFilter {
-
 	private final JwtUtil jwtUtil;
 
 	public JwtAuthFilter(JwtUtil jwtUtil) {
@@ -29,27 +27,24 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 	@Override
 	protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
 			throws ServletException, IOException {
-
-		final String authHeader = request.getHeader("Authorization");
+		String authHeader = request.getHeader("Authorization");
 		if (authHeader == null || !authHeader.startsWith("Bearer ")) {
 			filterChain.doFilter(request, response);
 			return;
 		}
 
-		final String jwt = authHeader.substring(7);
-
-		try {
-			if (jwtUtil.isTokenValid(jwt) && SecurityContextHolder.getContext().getAuthentication() == null) {
-				String userId = jwtUtil.extractUserId(jwt);   // token la userId subject ah irukanum
-				String role = jwtUtil.extractRole(jwt);        // token la role claim irukanum
-
+		String jwt = authHeader.substring(7);
+		if (SecurityContextHolder.getContext().getAuthentication() == null && jwtUtil.isTokenValid(jwt)) {
+			try {
+				String userId = jwtUtil.extractUserId(jwt);
+				String role = jwtUtil.extractRole(jwt);
 				UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
 						userId, null, List.of(new SimpleGrantedAuthority(role)));
 				authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
 				SecurityContextHolder.getContext().setAuthentication(authToken);
+			} catch (JwtException | IllegalArgumentException e) {
+				SecurityContextHolder.clearContext();
 			}
-		} catch (Exception e) {
-			// invalid/expired token — authentication set pannாma continue
 		}
 
 		filterChain.doFilter(request, response);

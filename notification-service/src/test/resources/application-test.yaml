@@ -1,0 +1,18 @@
+spring:
+  kafka:
+    bootstrap-servers: 127.0.0.1:1
+    consumer:
+      group-id: notification-test
+    listener:
+      auto-startup: false
+
+eureka:
+  client:
+    enabled: false
+    fetch-registry: false
+    register-with-eureka: false
+
+app:
+  kafka:
+    topics:
+      order-events: order-events

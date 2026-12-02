@@ -11,19 +11,33 @@ spring:
   jpa:
     hibernate:
       ddl-auto: update
-    show-sql: true
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
-        format_sql: true
 
   kafka:
     bootstrap-servers: localhost:9092
+
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 3000
+            read-timeout: 5000
+
+app:
+  kafka:
+    topics:
+      order-events: order-events
 
 jwt:
   secret: ${JWT_SECRET}
   expiration: 86400000
   refresh-expiration: 604800000
+
+internal:
+  service-token: ${INTERNAL_SERVICE_TOKEN}
 
 server:
   port: 8085
@@ -38,6 +52,46 @@ eureka:
   instance:
     prefer-ip-address: true
 
-logging:
-  level:
-    org.springframework.security: DEBUG
+resilience4j:
+  circuitbreaker:
+    instances:
+      restaurant-service:
+        register-health-indicator: true
+        sliding-window-type: count-based
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 2
+        record-exceptions: &transient-feign-exceptions
+          - feign.RetryableException
+          - feign.FeignException$TooManyRequests
+          - feign.FeignException$InternalServerError
+          - feign.FeignException$BadGateway
+          - feign.FeignException$ServiceUnavailable
+          - feign.FeignException$GatewayTimeout
+      user-service:
+        register-health-indicator: true
+        sliding-window-type: count-based
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 2
+        record-exceptions: *transient-feign-exceptions
+  retry:
+    instances:
+      restaurant-service:
+        max-attempts: 2
+        wait-duration: 200ms
+        retry-exceptions: *transient-feign-exceptions
+      user-service:
+        max-attempts: 2
+        wait-duration: 200ms
+        retry-exceptions: *transient-feign-exceptions
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics

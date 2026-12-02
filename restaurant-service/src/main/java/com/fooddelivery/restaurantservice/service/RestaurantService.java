@@ -5,6 +5,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
@@ -95,7 +96,7 @@ public class RestaurantService {
 				.orElseThrow(() -> new RuntimeException("Restaurant not found!"));
 
 		if (!restaurant.getOwnerId().equals(ownerId)) {
-			throw new RuntimeException("Unauthorized!");
+			throw new AccessDeniedException("Access denied");
 		}
 
 		restaurant.setName(request.getName());
@@ -117,7 +118,7 @@ public class RestaurantService {
 		Restaurant restaurant = restaurantRepository.findById(id)
 				.orElseThrow(() -> new RuntimeException("Unauthorized!"));
 		if (!restaurant.getOwnerId().equals(ownerId)) {
-			throw new RuntimeException("Unauthorized!");
+			throw new AccessDeniedException("Access denied");
 		}
 		restaurant.setStatus(restaurant.getStatus() == RestaurantStatus.OPEN ? RestaurantStatus.CLOSED : RestaurantStatus.OPEN);
 		restaurantRepository.save(restaurant);
@@ -140,7 +141,7 @@ public class RestaurantService {
 				.orElseThrow(() -> new RuntimeException("Restaurant not found!"));
 
 		if (!restaurant.getOwnerId().equals(ownerId)) {
-			throw new RuntimeException("Unauthorized!");
+			throw new AccessDeniedException("Access denied");
 		}
 
 		MenuItem item = new MenuItem();
@@ -172,7 +173,7 @@ public class RestaurantService {
 				.orElseThrow(() -> new RuntimeException("Restaurant not found!"));
 
 		if (!restaurant.getOwnerId().equals(ownerId)) {
-			throw new RuntimeException("Unauthorized!");
+			throw new AccessDeniedException("Access denied");
 		}
 
 		MenuItem item = menuItemRepository.findByIdAndRestaurant(itemId, restaurant)
@@ -196,7 +197,7 @@ public class RestaurantService {
 				.orElseThrow(() -> new RuntimeException("Restaurant not found!"));
 
 		if (!restaurant.getOwnerId().equals(ownerId)) {
-			throw new RuntimeException("Unauthorized!");
+			throw new AccessDeniedException("Access denied");
 		}
 
 		MenuItem item = menuItemRepository.findByIdAndRestaurant(itemId, restaurant)

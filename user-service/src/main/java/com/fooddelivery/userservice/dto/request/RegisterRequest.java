@@ -6,7 +6,6 @@ import com.fooddelivery.userservice.model.User.Role;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
@@ -26,7 +25,6 @@ public class RegisterRequest {
 	@Pattern(regexp="^[0-9]{10}$",message="Invalid phone number")
 	private String phone;
 
-	@NotNull(message="Role is required")
 	private Role role;
 
 
@@ -35,7 +33,7 @@ public class RegisterRequest {
 			@NotBlank(message = "Email is required") @Email(message = "Invlaid email format") String email,
 			@NotBlank(message = "Password is required") @Size(min = 6, message = "Password must be at least 6characters") String password,
 			@NotBlank(message = "Phone is required") @Pattern(regexp = "^[0-9]{10}$", message = "Invalid phone number") String phone,
-			@NotNull(message = "Role is required") Role role) {
+			Role role) {
 		super();
 		this.name = name;
 		this.email = email;

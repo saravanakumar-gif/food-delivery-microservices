@@ -9,7 +9,9 @@ import com.fooddelivery.notificationservice.event.OrderPlacedEvent;
 
 @Component
 public class NotificationListener {
-	 @KafkaListener(topics = "order-events", groupId = "notification-group")
+	 @KafkaListener(
+			 topics = "${app.kafka.topics.order-events}",
+			 groupId = "${spring.kafka.consumer.group-id}")
 	    public void handleOrderPlaced(OrderPlacedEvent event) {
 	        System.out.println("📧 Email sent to " + event.getCustomerName()
 	                + ": Your order #" + event.getOrderId()

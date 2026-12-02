@@ -7,12 +7,12 @@ import org.springframework.web.bind.annotation.*;
 import com.fooddelivery.paymentservice.dto.request.PaymentInitiateRequest;
 import com.fooddelivery.paymentservice.dto.response.ApiResponse;
 import com.fooddelivery.paymentservice.dto.response.PaymentResponse;
+import com.fooddelivery.paymentservice.model.Payment.PaymentStatus;
 import com.fooddelivery.paymentservice.service.PaymentService;
 import jakarta.validation.Valid;
 
 @RestController
 @RequestMapping("/api/payments")
-@CrossOrigin(origins = "*")
 public class PaymentController {
     private final PaymentService paymentService;
     public PaymentController(PaymentService paymentService) { this.paymentService = paymentService; }
@@ -24,7 +24,11 @@ public class PaymentController {
 
     @PostMapping("/{id}/verify")
     public ResponseEntity<ApiResponse<PaymentResponse>> verifyPayment(@PathVariable UUID id) {
-        return ResponseEntity.ok(ApiResponse.success("Payment verified!", paymentService.verifyPayment(id)));
+        PaymentResponse payment = paymentService.verifyPayment(id);
+        String message = payment.getStatus() == PaymentStatus.PENDING
+                ? "Payment remains pending until provider verification."
+                : "Payment status fetched.";
+        return ResponseEntity.ok(ApiResponse.success(message, payment));
     }
 
     @GetMapping("/history")
