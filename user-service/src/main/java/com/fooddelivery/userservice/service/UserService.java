@@ -5,8 +5,11 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.fooddelivery.userservice.dto.request.AddressRequest;
 import com.fooddelivery.userservice.dto.request.UpdateProfileRequest;
@@ -60,16 +63,23 @@ public class UserService {
     
     
     public UserProfileResponse getUserById(UUID id) {
+        User currentUser = getCurrentUser();
+        if (!id.equals(currentUser.getId()) && !isAdmin()) {
+            throw new AccessDeniedException("You may only access your own profile");
+        }
         User user = userRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("User not found!"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
         return mapToProfileResponse(user);
     }
 
     // ─── Address ───────────────────────────────────────────────────
     
     public AddressResponse getAddressById(UUID id) {
-        Address address = addressRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Address not found!"));
+        User currentUser = getCurrentUser();
+        Address address = (isAdmin()
+                ? addressRepository.findById(id)
+                : addressRepository.findByIdAndUser_Id(id, currentUser.getId()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Address not found"));
         return mapToAddressResponse(address);
     }
 
@@ -111,14 +121,17 @@ public class UserService {
     @Transactional
     public void deleteAddress(UUID addressId) {
         User user = getCurrentUser();
-        Address address = addressRepository.findById(addressId)
-                .orElseThrow(() -> new RuntimeException("Address not found!"));
-
-        if (!address.getUser().getId().equals(user.getId())) {
-            throw new RuntimeException("Unauthorized!");
-        }
+        Address address = (isAdmin()
+                ? addressRepository.findById(addressId)
+                : addressRepository.findByIdAndUser_Id(addressId, user.getId()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Address not found"));
 
         addressRepository.delete(address);
+    }
+
+    private boolean isAdmin() {
+        return SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
     }
     
 

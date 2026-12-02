@@ -5,7 +5,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
-import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
@@ -18,6 +19,8 @@ import com.fooddelivery.orderservice.dto.response.OrderResponse;
 import com.fooddelivery.orderservice.dto.response.RestaurantResponse;
 import com.fooddelivery.orderservice.dto.response.UserResponse;
 import com.fooddelivery.orderservice.event.OrderPlacedEvent;
+import com.fooddelivery.orderservice.event.OrderEventPublisher;
+import com.fooddelivery.orderservice.config.FeignResilienceExecutor;
 import com.fooddelivery.orderservice.feignclient.RestaurantServiceClient;
 import com.fooddelivery.orderservice.feignclient.UserServiceClient;
 import com.fooddelivery.orderservice.model.Order;
@@ -35,18 +38,21 @@ public class OrderService {
 	private final OrderItemRepository orderItemRepository;
 	private final RestaurantServiceClient restaurantServiceClient;
 	private final UserServiceClient userServiceClient;
-	private final KafkaTemplate<String, Object> kafkaTemplate;
+	private final OrderEventPublisher orderEventPublisher;
+	private final FeignResilienceExecutor feignResilienceExecutor;
 
 	public OrderService(OrderRepository orderRepository,
 			OrderItemRepository orderItemRepository,
 			RestaurantServiceClient restaurantServiceClient,
 			UserServiceClient userServiceClient,
-			KafkaTemplate<String, Object> kafkaTemplate) {
+			OrderEventPublisher orderEventPublisher,
+			FeignResilienceExecutor feignResilienceExecutor) {
 		this.orderRepository = orderRepository;
 		this.orderItemRepository = orderItemRepository;
 		this.restaurantServiceClient = restaurantServiceClient;
 		this.userServiceClient = userServiceClient;
-		this.kafkaTemplate = kafkaTemplate;
+		this.orderEventPublisher = orderEventPublisher;
+		this.feignResilienceExecutor = feignResilienceExecutor;
 	}
 
 	private UUID getCurrentUserId() {
@@ -64,7 +70,8 @@ public class OrderService {
 		UUID customerId = getCurrentUserId();
 
 		// Restaurant Service ku Feign call
-		RestaurantResponse restaurant = restaurantServiceClient.getRestaurantById(request.getRestaurantId()).getData();
+		RestaurantResponse restaurant = feignResilienceExecutor.execute("restaurant-service",
+				() -> restaurantServiceClient.getRestaurantById(request.getRestaurantId())).getData();
 		if (restaurant == null) {
 			throw new RuntimeException("Restaurant not found!");
 		}
@@ -73,12 +80,14 @@ public class OrderService {
 		}
 
 		// User Service ku Feign call - customer name + address
-		UserResponse customer = userServiceClient.getUserById(customerId).getData();
+		UserResponse customer = feignResilienceExecutor.execute("user-service",
+				() -> userServiceClient.getUserById(customerId)).getData();
 		if (customer == null) {
 			throw new RuntimeException("Customer not found!");
 		}
 
-		AddressResponse address = userServiceClient.getAddressById(request.getAddressId());
+		AddressResponse address = feignResilienceExecutor.execute("user-service",
+				() -> userServiceClient.getAddressById(request.getAddressId()));
 		if (address == null) {
 			throw new RuntimeException("Address not found!");
 		}
@@ -103,7 +112,8 @@ public class OrderService {
 
 		for (OrderItemRequest itemRequest : request.getItems()) {
 			// Restaurant Service ku Feign call - each menu item
-			MenuItemResponse menuItem = restaurantServiceClient.getMenuItemById(itemRequest.getMenuItemId()).getData();
+			MenuItemResponse menuItem = feignResilienceExecutor.execute("restaurant-service",
+					() -> restaurantServiceClient.getMenuItemById(itemRequest.getMenuItemId())).getData();
 			if (menuItem == null) {
 				throw new RuntimeException("Menu item not found: " + itemRequest.getMenuItemId());
 			}
@@ -112,6 +122,9 @@ public class OrderService {
 			}
 			if (!menuItem.getRestaurantId().equals(restaurant.getId())) {
 				throw new RuntimeException("Menu item does not belong to this restaurant!");
+			}
+			if (menuItem.getPrice() == null || menuItem.getPrice() <= 0.0) {
+				throw new IllegalArgumentException("Menu item price must be greater than zero");
 			}
 
 			OrderItem orderItem = new OrderItem();
@@ -134,7 +147,7 @@ public class OrderService {
 		orderRepository.save(order);
 		orderItemRepository.saveAll(orderItems);
 
-		kafkaTemplate.send("order-events", new OrderPlacedEvent(
+		orderEventPublisher.publish(new OrderPlacedEvent(
 				order.getId(), order.getCustomerId(), order.getCustomerName(),
 				order.getRestaurantName(), order.getTotal()));
 
@@ -177,7 +190,7 @@ public class OrderService {
 				&& order.getRestaurantOwnerId().equals(userId);
 
 		if (!isCustomer && !isOwner && !isDelivery && !isAdmin) {
-			throw new RuntimeException("Unauthorized!");
+			throw new AccessDeniedException("You may not access this order");
 		}
 		return mapToOrderResponse(order);
 	}
@@ -195,7 +208,7 @@ public class OrderService {
 				// EDIT 6: vera owner oda order ah maatha koodadhu
 				if (order.getRestaurantOwnerId() == null
 						|| !order.getRestaurantOwnerId().equals(getCurrentUserId())) {
-					throw new RuntimeException("Unauthorized! This order is not for your restaurant.");
+					throw new AccessDeniedException("This order is not for your restaurant");
 				}
 				if (newStatus != OrderStatus.CONFIRMED && newStatus != OrderStatus.PREPARING
 						&& newStatus != OrderStatus.CANCELLED) {
@@ -203,6 +216,10 @@ public class OrderService {
 				}
 				break;
 			case "DELIVERY_BOY":
+				if (order.getDeliveryBoyId() == null
+						|| !order.getDeliveryBoyId().equals(getCurrentUserId())) {
+					throw new AccessDeniedException("This order is not assigned to you");
+				}
 				if (newStatus != OrderStatus.OUT_FOR_DELIVERY && newStatus != OrderStatus.DELIVERED) {
 					throw new RuntimeException("Invalid status for delivery boy!");
 				}
@@ -225,7 +242,7 @@ public class OrderService {
 				.orElseThrow(() -> new RuntimeException("Order not found!"));
 
 		if (!order.getCustomerId().equals(customerId)) {
-			throw new RuntimeException("Unauthorized!");
+			throw new AccessDeniedException("You may not cancel this order");
 		}
 		if (order.getStatus() != OrderStatus.PLACED) {
 			throw new RuntimeException("Order cannot be cancelled after confirmation!");
@@ -236,10 +253,30 @@ public class OrderService {
 	}
 
 	@Transactional
+	@PreAuthorize("hasRole('PAYMENT_SERVICE')")
 	public void updatePaymentStatus(UUID orderId, String status) {
 		Order order = orderRepository.findById(orderId)
 				.orElseThrow(() -> new RuntimeException("Order not found!"));
-		order.setPaymentStatus(Order.PaymentStatus.valueOf(status));
+		Order.PaymentStatus newStatus;
+		if (status == null) {
+			throw new IllegalArgumentException("Payment status is required");
+		}
+		try {
+			newStatus = Order.PaymentStatus.valueOf(status);
+		} catch (IllegalArgumentException e) {
+			throw new IllegalArgumentException("Invalid payment status", e);
+		}
+
+		Order.PaymentStatus currentStatus = order.getPaymentStatus();
+		boolean allowedTransition = currentStatus == newStatus
+				|| (currentStatus == Order.PaymentStatus.PENDING
+						&& (newStatus == Order.PaymentStatus.PAID || newStatus == Order.PaymentStatus.FAILED))
+				|| (currentStatus == Order.PaymentStatus.PAID && newStatus == Order.PaymentStatus.REFUNDED);
+		if (!allowedTransition) {
+			throw new IllegalStateException("Invalid payment status transition");
+		}
+
+		order.setPaymentStatus(newStatus);
 		orderRepository.save(order);
 	}
 

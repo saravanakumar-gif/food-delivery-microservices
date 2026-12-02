@@ -11,6 +11,9 @@ x-db-env: &db-env
 x-jwt-env: &jwt-env
   JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
 
+x-internal-service-env: &internal-service-env
+  INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?INTERNAL_SERVICE_TOKEN must be set in .env}
+
 x-jvm-env: &jvm-env
   JAVA_TOOL_OPTIONS: "-Xmx384m"
 
@@ -48,6 +51,12 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
     restart: on-failure
 
   eureka-server:
@@ -59,6 +68,12 @@ services:
       <<: *jvm-env
       EUREKA_CLIENT_REGISTER_WITH_EUREKA: "false"
       EUREKA_CLIENT_FETCH_REGISTRY: "false"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/8571'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
     restart: on-failure
 
   user-service:
@@ -73,7 +88,7 @@ services:
       postgres:
         condition: service_healthy
       eureka-server:
-        condition: service_started
+        condition: service_healthy
     restart: on-failure
 
   restaurant-service:
@@ -88,7 +103,7 @@ services:
       postgres:
         condition: service_healthy
       eureka-server:
-        condition: service_started
+        condition: service_healthy
     restart: on-failure
 
   order-service:
@@ -97,16 +112,16 @@ services:
     ports:
       - "8085:8085"
     environment:
-      <<: [*eureka-env, *db-env, *jwt-env, *jvm-env]
+      <<: [*eureka-env, *db-env, *jwt-env, *internal-service-env, *jvm-env]
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/order_service_db
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     depends_on:
       postgres:
         condition: service_healthy
       eureka-server:
-        condition: service_started
+        condition: service_healthy
       kafka:
-        condition: service_started
+        condition: service_healthy
     restart: on-failure
 
   payment-service:
@@ -115,13 +130,13 @@ services:
     ports:
       - "8084:8084"
     environment:
-      <<: [*eureka-env, *db-env, *jwt-env, *jvm-env]
+      <<: [*eureka-env, *db-env, *jwt-env, *internal-service-env, *jvm-env]
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/payment_service_db
     depends_on:
       postgres:
         condition: service_healthy
       eureka-server:
-        condition: service_started
+        condition: service_healthy
     restart: on-failure
 
   notification-service:
@@ -134,9 +149,9 @@ services:
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     depends_on:
       eureka-server:
-        condition: service_started
+        condition: service_healthy
       kafka:
-        condition: service_started
+        condition: service_healthy
     restart: on-failure
 
   api-gateway:
@@ -148,7 +163,7 @@ services:
       <<: [*eureka-env, *jvm-env]
     depends_on:
       eureka-server:
-        condition: service_started
+        condition: service_healthy
     restart: on-failure
 
 volumes:

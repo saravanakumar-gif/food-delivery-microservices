@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import com.fooddelivery.orderservice.model.Order.PaymentMethod;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 
@@ -21,6 +22,7 @@ public class OrderRequest {
 	    private String couponCode;
 
 	    @NotEmpty(message = "Order items are required")
+	    @Valid
 	    private List<OrderItemRequest> items;
 
 		public UUID getRestaurantId() {

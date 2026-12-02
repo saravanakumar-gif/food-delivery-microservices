@@ -11,11 +11,16 @@ spring:
   jpa:
     hibernate:
       ddl-auto: update
-    show-sql: true
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
-        format_sql: true
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 3000
+            read-timeout: 5000
 
 server:
   port: 8084
@@ -24,6 +29,9 @@ jwt:
   secret: ${JWT_SECRET}
   expiration: 86400000
   refresh-expiration: 604800000
+
+internal:
+  service-token: ${INTERNAL_SERVICE_TOKEN}
 
 eureka:
   client:
@@ -35,6 +43,39 @@ eureka:
   instance:
     prefer-ip-address: true
 
-logging:
-  level:
-    org.springframework.security: DEBUG
+resilience4j:
+  circuitbreaker:
+    instances:
+      order-service:
+        register-health-indicator: true
+        sliding-window-type: count-based
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 2
+        record-exceptions:
+          - feign.RetryableException
+          - feign.FeignException$TooManyRequests
+          - feign.FeignException$InternalServerError
+          - feign.FeignException$BadGateway
+          - feign.FeignException$ServiceUnavailable
+          - feign.FeignException$GatewayTimeout
+  retry:
+    instances:
+      order-service:
+        max-attempts: 2
+        wait-duration: 200ms
+        retry-exceptions:
+          - feign.RetryableException
+          - feign.FeignException$TooManyRequests
+          - feign.FeignException$InternalServerError
+          - feign.FeignException$BadGateway
+          - feign.FeignException$ServiceUnavailable
+          - feign.FeignException$GatewayTimeout
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics

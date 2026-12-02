@@ -8,6 +8,8 @@ import java.util.function.Function;
 
 import javax.crypto.SecretKey;
 
+import jakarta.annotation.PostConstruct;
+import io.jsonwebtoken.JwtException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
@@ -19,6 +21,9 @@ import io.jsonwebtoken.security.Keys;
 
 @Component
 public class JwtUtil {
+	private static final String ISSUER = "food-delivery";
+	private static final String ACCESS_TOKEN = "access";
+	private static final String REFRESH_TOKEN = "refresh";
 
 	@Value("${jwt.secret}")
 	private String secret;
@@ -29,22 +34,38 @@ public class JwtUtil {
 	@Value("${jwt.refresh-expiration}")
 	private long refreshExpiration;
 
-	// Generate access token — userId kூட pack pannறom
+	@PostConstruct
+	void validateConfiguration() {
+		if (expiration <= 0 || refreshExpiration <= 0) {
+			throw new IllegalStateException("JWT token expirations must be positive");
+		}
+		getSignKey();
+	}
+
 	public String generateToken(UserDetails userDetails, UUID userId) {
 		Map<String, Object> claims = new HashMap<>();
-		claims.put("role", userDetails.getAuthorities().iterator().next().getAuthority());
+		String role = userDetails.getAuthorities().stream()
+				.map(authority -> authority.getAuthority())
+				.findFirst()
+				.orElseThrow(() -> new IllegalArgumentException("User must have an authority"));
+		claims.put("role", role);
 		claims.put("userId", userId.toString());
+		claims.put("token_type", ACCESS_TOKEN);
 		return buildToken(claims, userDetails.getUsername(), expiration);
 	}
 
-	// Generate refresh token
-	public String generateRefreshToken(UserDetails userDetails) {
-		return buildToken(new HashMap<>(), userDetails.getUsername(), refreshExpiration);
+	public String generateRefreshToken(UserDetails userDetails, UUID userId) {
+		Map<String, Object> claims = new HashMap<>();
+		claims.put("userId", userId.toString());
+		claims.put("token_type", REFRESH_TOKEN);
+		return buildToken(claims, userDetails.getUsername(), refreshExpiration);
 	}
 
 	private String buildToken(Map<String, Object> claims, String subject, long expiry) {
 		return Jwts.builder()
 				.claims(claims)
+				.issuer(ISSUER)
+				.id(UUID.randomUUID().toString())
 				.subject(subject)
 				.issuedAt(new Date())
 				.expiration(new Date(System.currentTimeMillis() + expiry))
@@ -52,9 +73,33 @@ public class JwtUtil {
 				.compact();
 	}
 
-	public boolean validateToken(String token, UserDetails userDetails) {
-		final String username = extractUsername(token);
-		return username.equals(userDetails.getUsername()) && !isTokenExpired(token);
+	public boolean validateAccessToken(String token, UserDetails userDetails) {
+		try {
+			Claims claims = extractAllClaims(token);
+			String role = claims.get("role", String.class);
+			return isCurrent(claims)
+					&& ACCESS_TOKEN.equals(claims.get("token_type", String.class))
+					&& userDetails.getUsername().equals(claims.getSubject())
+					&& isUuid(claims.get("userId", String.class))
+					&& role != null
+					&& userDetails.getAuthorities().stream()
+							.anyMatch(authority -> role.equals(authority.getAuthority()));
+		} catch (JwtException | IllegalArgumentException e) {
+			return false;
+		}
+	}
+
+	public boolean validateRefreshToken(String token) {
+		try {
+			Claims claims = extractAllClaims(token);
+			return isCurrent(claims)
+					&& REFRESH_TOKEN.equals(claims.get("token_type", String.class))
+					&& claims.getSubject() != null
+					&& isUuid(claims.get("userId", String.class))
+					&& claims.getId() != null;
+		} catch (JwtException | IllegalArgumentException e) {
+			return false;
+		}
 	}
 
 	public String extractUsername(String token) {
@@ -82,20 +127,34 @@ public class JwtUtil {
 				.getPayload();
 	}
 
-	private boolean isTokenExpired(String token) {
-		return extractClaim(token, Claims::getExpiration).before(new Date());
+	public long getRefreshExpiration() {
+		return refreshExpiration;
 	}
 
-	public boolean isTokenValid(String token) {
+	private boolean isCurrent(Claims claims) {
+		Date expirationDate = claims.getExpiration();
+		return ISSUER.equals(claims.getIssuer())
+				&& expirationDate != null
+				&& expirationDate.after(new Date());
+	}
+
+	private boolean isUuid(String value) {
+		if (value == null) {
+			return false;
+		}
 		try {
-			return !isTokenExpired(token);
-		} catch (Exception e) {
+			UUID.fromString(value);
+			return true;
+		} catch (IllegalArgumentException e) {
 			return false;
 		}
 	}
 
 	private SecretKey getSignKey() {
 		byte[] keyBytes = Decoders.BASE64.decode(secret);
+		if (keyBytes.length < 32) {
+			throw new IllegalStateException("JWT_SECRET must decode to at least 256 bits");
+		}
 		return Keys.hmacShaKeyFor(keyBytes);
 	}
 }

@@ -3,7 +3,7 @@ package com.fooddelivery.userservice.controller;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -20,7 +20,6 @@ import jakarta.validation.Valid;
 
 @RestController
 @RequestMapping("/api/auth")
-@CrossOrigin(origins="*")
 public class AuthController {
 	
 	private final AuthService authService;
@@ -49,9 +48,24 @@ public class AuthController {
     @PostMapping("/refresh-token")
     public ResponseEntity<ApiResponse<AuthResponse>> refreshToken(
             @RequestHeader("Authorization") String authHeader) {
-        String refreshToken = authHeader.substring(7);
+        String refreshToken = extractBearerToken(authHeader);
         AuthResponse response = authService.refreshToken(refreshToken);
         return ResponseEntity
                 .ok(ApiResponse.success("Token refreshed!", response));
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<ApiResponse<Void>> logout(
+            @RequestHeader("Authorization") String authHeader) {
+        authService.revokeRefreshToken(extractBearerToken(authHeader));
+        return ResponseEntity.ok(ApiResponse.success("Refresh token revoked!", null));
+    }
+
+    private String extractBearerToken(String authHeader) {
+        if (authHeader == null || !authHeader.startsWith("Bearer ")
+                || authHeader.substring(7).isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "A bearer refresh token is required");
+        }
+        return authHeader.substring(7);
     }
 }

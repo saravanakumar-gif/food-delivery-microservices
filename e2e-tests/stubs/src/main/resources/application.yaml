@@ -1,0 +1,22 @@
+spring:
+  application:
+    name: ${E2E_SERVICE_NAME}
+
+server:
+  port: ${SERVER_PORT:8087}
+
+e2e:
+  customer-id: ${E2E_CUSTOMER_ID}
+  address-id: ${E2E_ADDRESS_ID}
+  restaurant-id: ${E2E_RESTAURANT_ID}
+  menu-item-id: ${E2E_MENU_ITEM_ID}
+  restaurant-owner-id: ${E2E_RESTAURANT_OWNER_ID}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_CLIENT_SERVICEURL_DEFAULTZONE}
+    register-with-eureka: ${EUREKA_CLIENT_REGISTER_WITH_EUREKA:true}
+    fetch-registry: ${EUREKA_CLIENT_FETCH_REGISTRY:false}
+  instance:
+    prefer-ip-address: true
